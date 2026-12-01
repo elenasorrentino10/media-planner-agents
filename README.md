@@ -46,6 +46,12 @@ How to read it:
 - **An unreachable target is reported, not hidden.** In `ambitious` the analyst runs "what if" checks and reports that about 600,000 € (three times the budget) would be needed, if the inventory exists.
 - A plain script with a retry would also fix the inventory case. The point of this repo is the **architecture**: separate roles, rules enforced by tools, and a readable log. It is not a claim that agents plan better.
 
+## Emergent behaviour
+
+No agent is told how to recover from sold-out inventory. The buyer only reports what it could book, the analyst only checks the gap and sets a spend limit, and the planner only re-splits within the limits it receives. The recovery in `inventory-shock` (from 9.6% to 1.5% unspent, target reached in round 2) comes from that loop, not from any single role.
+
+**Limit:** the agents follow deterministic rules, so this is coordination by design rather than surprising emergence. A plain script with a retry would reach the same plan. The interesting question, for a real LLM, is whether the loop stays stable.
+
 ## How it works
 
 ```
