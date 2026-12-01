@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Media Planner Agents</title>
+<meta name="description" content="Decision log viewer for a multi-agent CTV media planner. Fake LLM, invented data.">
+<style>
+:root{--bg:#f6f8fa;--card:#fff;--text:#1f2328;--muted:#59636e;--line:#d1d9e0;--accent:#0969da;
+--ok:#1a7f37;--warn:#9a6700;--bad:#cf222e;--planner:#8250df;--buyer:#0969da;--analyst:#1a7f37;--sup:#59636e}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0d1117;--card:#161b22;--text:#e6edf3;--muted:#9198a1;
+--line:#30363d;--accent:#4493f8;--ok:#3fb950;--warn:#d29922;--bad:#f85149;--planner:#ab7df8;--buyer:#4493f8;--analyst:#3fb950;--sup:#9198a1}}
+:root[data-theme="dark"]{--bg:#0d1117;--card:#161b22;--text:#e6edf3;--muted:#9198a1;--line:#30363d;--accent:#4493f8;
+--ok:#3fb950;--warn:#d29922;--bad:#f85149;--planner:#ab7df8;--buyer:#4493f8;--analyst:#3fb950;--sup:#9198a1}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1040px;margin:0 auto;padding:24px 16px 48px}
+h1{font-size:1.5rem;margin:0 0 4px}
+h2{font-size:1.1rem;margin:28px 0 10px}
+p.lead{color:var(--muted);margin:0 0 16px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:16px 0}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--text);padding:6px 12px;border-radius:6px;cursor:pointer;font:inherit}
+.tab[aria-selected="true"]{border-color:var(--accent);box-shadow:inset 0 -2px 0 var(--accent)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpi .v{font-size:1.4rem;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .l{color:var(--muted);font-size:.85rem}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.8rem;font-weight:600;border:1px solid currentColor}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.tablewrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--muted);font-weight:600;font-size:.85rem}
+ol.log{list-style:none;padding:0;margin:0}
+ol.log li{border-left:3px solid var(--sup);padding:6px 10px 6px 12px;margin:0 0 6px;background:var(--card);border-radius:0 6px 6px 0}
+li.planner{border-color:var(--planner)!important} li.buyer{border-color:var(--buyer)!important} li.analyst{border-color:var(--analyst)!important}
+.who{font-weight:600;font-size:.8rem;text-transform:uppercase;letter-spacing:.03em}
+.planner .who{color:var(--planner)}.buyer .who{color:var(--buyer)}.analyst .who{color:var(--analyst)}.supervisor .who{color:var(--sup)}
+.meta{color:var(--muted);font-size:.8rem}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.85em}
+details pre{white-space:pre-wrap;word-break:break-word;font-size:.78rem;background:var(--bg);padding:8px;border-radius:6px;max-height:280px;overflow:auto;margin:6px 0 0}
+.round{margin:14px 0 6px;font-weight:600;color:var(--muted)}
+footer{margin-top:32px;color:var(--muted);font-size:.85rem}
+a{color:var(--accent)}
+.theme{margin-left:auto}
+</style>
+</head>
+<body>
+<main>
+  <h1>Media Planner Agents</h1>
+  <p class="lead">A planner, a buyer and an analyst, coordinated by a supervisor, build a CTV media plan.
+    Every decision is logged. <strong>Fake LLM, invented data</strong>: this page replays runs made by <code>python run.py</code>.</p>
+  <div class="bar" role="tablist" id="tabs"></div>
+  <div class="card" id="brief"></div>
+  <h2>Outcome</h2>
+  <div class="kpis" id="kpis"></div>
+  <h2>Final plan (booked)</h2>
+  <div class="card tablewrap" id="plan"></div>
+  <h2>Analyst checks</h2>
+  <div class="card tablewrap" id="checks"></div>
+  <h2>Decision log</h2>
+  <p class="meta">Each line: who acted, which tool, and why. Open a line to see the tool's input and result.</p>
+  <div id="log"></div>
+  <footer>
+    Source and limits: <a href="https://github.com/elenasorrentino10/media-planner-agents">github.com/elenasorrentino10/media-planner-agents</a>.
+    Reach model from <a href="https://github.com/elenasorrentino10/ctv-planner-it">ctv-planner-it</a>,
+    saturation curves from <a href="https://github.com/elenasorrentino10/response-curve-sensitivity">response-curve-sensitivity</a>.
+  </footer>
+</main>
+<script src="runs.js"></script>
+<script>
+(function(){
+  const runs = window.RUNS || [];
+  const $ = id => document.getElementById(id);
+  const pct = x => (x*100).toFixed(1) + "%";
+  const eur = x => Math.round(x).toLocaleString("en-US") + " €";
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+  const statusClass = s => s === "ACCEPTED" ? "ok" : s === "TARGET_NOT_REACHABLE" ? "bad" : "warn";
+
+  function kpi(label, value, cls){ return `<div class="card kpi"><div class="v ${cls||""}">${value}</div><div class="l">${label}</div></div>`; }
+
+  function show(i){
+    const r = runs[i]; if(!r) return;
+    document.querySelectorAll(".tab").forEach((t,j)=>t.setAttribute("aria-selected", j===i));
+    try{ localStorage.setItem("mpa-tab", i); }catch(e){}
+    const b = r.brief, a = r.final_plan, bl = r.baseline.final_plan;
+    $("brief").innerHTML = `<strong>${esc(b.title)}</strong><br><span class="meta">${esc(b.note)}</span><br>
+      Budget <strong>${eur(b.budget)}</strong> · target <strong>${pct(b.target_reach)}</strong> person reach ·
+      max ${pct(b.max_share)} per publisher · frequency cap ${b.cap} per device`;
+    $("kpis").innerHTML =
+      kpi("status", `<span class="badge ${statusClass(r.status)}">${r.status}</span>`) +
+      kpi("person reach (agents)", pct(a.person_reach), a.person_reach >= b.target_reach ? "ok" : "bad") +
+      kpi("person reach (baseline, one pass)", pct(bl.person_reach), bl.person_reach >= b.target_reach ? "ok" : "bad") +
+      kpi("budget unspent (agents / baseline)", pct(a.leftover_share) + " / " + pct(bl.leftover_share)) +
+      kpi("rounds · fake-LLM calls", r.rounds + " · " + r.llm_calls);
+    $("plan").innerHTML = `<table><thead><tr><th>Publisher</th><th>Impressions</th><th>Cost</th><th>CPM</th><th>CPMC</th>
+      <th>Share</th><th>Person reach</th><th>Frequency</th></tr></thead><tbody>` +
+      a.publishers.map(p => `<tr><td>${esc(p.publisher)}</td><td>${p.impressions.toLocaleString("en-US")}</td><td>${eur(p.cost)}</td>
+        <td>${p.cpm.toFixed(2)}</td><td>${p.cpmc.toFixed(2)}</td><td>${pct(a.shares[p.publisher])}</td>
+        <td>${pct(p.person_reach)}</td><td>${p.person_frequency.toFixed(2)}</td></tr>`).join("") +
+      `<tr><td><strong>Total</strong></td><td></td><td><strong>${eur(a.spent)}</strong></td><td></td><td></td><td></td>
+        <td><strong>${pct(a.person_reach)}</strong></td><td>${a.person_frequency.toFixed(2)}</td></tr></tbody></table>
+      <p class="meta">Total reach combines publishers with Sainsbury's formula (independence), which tends to overestimate it.</p>`;
+    const ch = (r.verdict && r.verdict.checks) || {};
+    const label = {reach_target:"Reach target", budget_used:"Budget used (unspent ≤ max)", max_share:"Max share per publisher",
+                   curve_sensitivity:"Curve sensitivity (warning only)"};
+    const detail = (k,c) => k==="reach_target" ? `${pct(c.value)} vs ${pct(c.target)}` :
+      k==="budget_used" ? `${pct(c.leftover_share)} unspent (max ${pct(c.max)})` :
+      k==="max_share" ? `max ${pct(c.max)}` : `split moves up to ${pct(c.max_share_gap)} (max ${pct(c.max)})`;
+    $("checks").innerHTML = `<table><thead><tr><th>Check (last round)</th><th>Result</th><th>Detail</th></tr></thead><tbody>` +
+      Object.keys(ch).map(k => `<tr><td>${label[k]||k}</td><td class="${ch[k].ok?"ok":(ch[k].warning_only?"warn":"bad")}">
+        ${ch[k].ok?"pass":(ch[k].warning_only?"warning":"fail")}</td><td>${detail(k,ch[k])}</td></tr>`).join("") +
+      `</tbody></table>`;
+    let html = "", round = -1;
+    for(const e of r.log){
+      if(e.round !== round){ if(round>=0) html += "</ol>"; round = e.round;
+        html += `<div class="round">${round===0?"Start":"Round "+round}</div><ol class="log">`; }
+      const err = e.result && typeof e.result === "object" && "error" in e.result;
+      const action = e.tool ? `<code>${esc(e.tool)}</code>` : esc(e.kind);
+      const body = (e.tool || e.result) ? `<details><summary class="meta">input and result</summary><pre>${esc(JSON.stringify({input:e.args, result:e.result}, null, 1))}</pre></details>` : "";
+      html += `<li class="${esc(e.agent)}"><span class="who">${esc(e.agent)}</span> · ${action}
+        ${err?'<span class="badge bad">refused</span>':""} <span class="meta">#${e.step}</span><br>${esc(e.reason)}${body}</li>`;
+    }
+    $("log").innerHTML = html + "</ol>";
+  }
+
+  $("tabs").innerHTML = runs.map((r,i)=>`<button class="tab" role="tab" data-i="${i}">${esc(r.brief.id)}</button>`).join("") +
+    `<button class="tab theme" id="theme" title="Switch light/dark">◐</button>`;
+  document.querySelectorAll(".tab[data-i]").forEach(t => t.addEventListener("click", () => show(+t.dataset.i)));
+  $("theme").addEventListener("click", () => {
+    const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark"
+      : matchMedia("(prefers-color-scheme: dark)").matches;
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+  });
+  let start = 0; try{ start = +(localStorage.getItem("mpa-tab")||0); }catch(e){}
+  show(runs[start] ? start : 0);
+})();
+</script>
+</body>
+</html>

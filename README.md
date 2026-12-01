@@ -1,0 +1,130 @@
+# media-planner-agents
+
+![status](https://img.shields.io/badge/status-work%20in%20progress-orange)
+![tests](https://github.com/elenasorrentino10/media-planner-agents/actions/workflows/tests.yml/badge.svg)
+![license](https://img.shields.io/badge/license-MIT-blue)
+
+> **Work in progress.** This repository is public while it is being built, so that the automated tests can run.
+
+**The problem in one line:** a CTV campaign brief comes in. A planner, a buyer and an analyst, coordinated by a supervisor, turn it into a booked media plan, and every decision they make can be read in a log.
+
+**Live demo (decision log viewer):** https://elenasorrentino10.github.io/media-planner-agents/
+
+**Free by design.** No API key and no paid service. The "LLM" behind the agents is a deterministic fake with hand-written rules. All data is invented (seed 42).
+
+![Outcome of the inventory-shock run](docs/screenshot-outcome.jpg)
+
+## What a run looks like
+
+This is the start of the `inventory-shock` run, taken from [`docs/results.md`](docs/results.md). Every line is a real step written by `python run.py`.
+
+| Step | Round | Agent | Action | Reason |
+|---:|---:|---|---|---|
+| 8 | 1 | planner | optimise_split | Split the budget where the next euro brings the most combined reach. |
+| 9 | 1 | planner | final | Plan ready: Editore D gets the largest share (37%). The Hill curves predict 53.8% person reach. |
+| 12 | 1 | buyer | book ⚠ refused | Editore A only has 1,200,000 impressions left (wanted 2,344,022). Book what is available at 26.6 CPM. |
+| 13 | 1 | buyer | book | Editore A refused the CPM: smaller volume, smaller discount. Book again at 28.0. |
+| 26 | 1 | analyst | final | 9.6% of the budget is unspent because of sold-out inventory. Ask the planner to cap Editore A at what was really bought and re-split the rest. |
+| 29 | 2 | planner | optimise_split | Split the budget where the next euro brings the most combined reach, respecting the analyst's limits {'Editore A': 33600}. |
+| 47 | 2 | analyst | final | Plan accepted: reach 54.3% (target 52%), 1.5% of the budget unspent. |
+
+![Decision log in the viewer](docs/screenshot-log.jpg)
+
+## Results on the three invented briefs
+
+From `python run.py`. The "baseline" uses the same tools and optimiser in one pass, with no feedback loop.
+
+| Brief | Status | Rounds | Reach (agents) | Reach (baseline) | Target | Unspent (agents) | Unspent (baseline) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| base | ACCEPTED | 1 | 55.2% | 55.2% | 52.0% | 0.0% | 0.0% |
+| inventory-shock | ACCEPTED | 2 | 54.3% | 51.7% | 52.0% | 1.5% | 9.6% |
+| ambitious | TARGET_NOT_REACHABLE | 1 | 43.0% | 43.0% | 70.0% | 0.0% | 0.0% |
+
+How to read it:
+- **When everything goes as planned, the agents add nothing.** In `base` and `ambitious` they produce exactly the baseline plan, because the planner uses the same optimiser.
+- **The loop earns its keep when reality differs from the plan.** In `inventory-shock`, one publisher has much less inventory than announced. The baseline leaves 9.6% of the budget unspent and misses the target. The analyst sees the gap, the planner re-splits, and the second round reaches the target.
+- **An unreachable target is reported, not hidden.** In `ambitious` the analyst runs "what if" checks and reports that about 600,000 € (three times the budget) would be needed, if the inventory exists.
+- A plain script with a retry would also fix the inventory case. The point of this repo is the **architecture**: separate roles, rules enforced by tools, and a readable log. It is not a claim that agents plan better.
+
+## How it works
+
+```
+brief ──► supervisor (a loop in code, max 3 rounds)
+            │
+            ├─► planner  : inventory_search, fit_curve, optimise_split   ──► split of the budget
+            ├─► buyer    : price_quote, book, release_all                 ──► bookings
+            └─► analyst  : evaluate_plan, curve_sensitivity, what_if      ──► accept / revise / unreachable
+                              │
+                              └── "revise" sends spend limits back to the planner
+```
+
+1. **Invented market** (`data.py`). Five publishers, "Editore A" to "Editore E", with a list CPM, a co-viewing factor, an audience concentration (NBD shape `k`) and an inventory. A volume discount table (−5% from 2M impressions, −10% from 4M). Thirty invented past campaigns per publisher: spend, plus "measured" person reach (the true model plus 5% noise).
+2. **Tools** (`tools.py`). Plain Python, the same for any LLM. Each one has a JSON schema.
+   - **The rules live here.** `book` refuses a booking that would exceed the budget or the real inventory, or that pays less than the price. An agent can make a bad choice, but it cannot break a rule.
+   - The supervisor also checks which tools each role may use.
+3. **Planner.** It fits a Hill curve to each publisher's past campaigns. Then it splits the budget with the optimiser of [response-curve-sensitivity](https://github.com/elenasorrentino10/response-curve-sensitivity): it maximises combined reach with Sainsbury's formula. It also respects a maximum share per publisher (40%) and any limits set by the analyst.
+4. **Buyer.** It asks for a price, then books. When a publisher has less inventory, the smaller volume loses its discount, so the booking is refused. The buyer reads the price in the error and books again.
+5. **Analyst.** It measures the booked plan with the reach model of [ctv-planner-it](https://github.com/elenasorrentino10/ctv-planner-it): NBD reach, frequency cap per device, co-viewing, Sainsbury duplication. Then it checks four things:
+   - the reach target;
+   - the unspent budget (2% at most);
+   - the maximum share per publisher;
+   - whether a log or exponential curve would have moved the split by more than 15 points. This last check is only a warning.
+6. **Supervisor** (`supervisor.py`). The control flow is code, not an LLM. Every run is bounded (3 rounds, 30 steps per agent) and stops with a named status.
+7. **Log** (`log.py`). Every step records the round, the agent, the tool, its input, its result and the reason. It is saved as JSON lines and as Markdown, and shown by the viewer in `docs/`.
+
+### The "LLM" interface
+
+Every agent asks its LLM for the next action:
+
+```python
+llm.next_action(role, system_prompt, task, transcript, tool_names) -> Action(reason, tool, args | final)
+```
+
+This is the same shape as a tool-use loop with a real model. `FakeLLM` (`llm.py`) answers with hand-written rules for each role. For example, the planner fits a curve for every publisher, then optimises. The analyst asks for a revision when more than 2% of the budget is unspent and the buyer reported a shortfall. The system prompts in `agents.py` are what a real model would read; the fake ignores them.
+
+The code that reuses the other two repos is in `third_party/`: unchanged copies at fixed commits (see [`third_party/README.md`](third_party/README.md)).
+
+## Limits (declared)
+
+- **The fake LLM is not intelligent.** Its rules were written by hand, and its "reasons" are templates. The repo shows the architecture and the guardrails, not the quality of a language model's decisions.
+- **No real LLM, by choice.** This keeps the project free. Nothing here has been tested with a real model.
+- **Invented data only.** Publishers, prices, inventory, discounts and past campaigns are made up. They are not estimates of any real publisher or market.
+- **Simplified media model.** Reach comes from the NBD model of ctv-planner-it. The cap applies per device. Sainsbury's formula assumes independent audiences, which tends to overestimate combined reach. There is one flight, with no weekly pacing, adstock or seasonality.
+- **No real negotiation.** Prices come from a fixed table. "Negotiation" means reading a refusal and paying the right price.
+- **The planner always uses Hill curves.** The analyst only warns when another curve would change the split. In these three runs the largest gap is 9 points, below the 15-point threshold.
+- **Three hand-made briefs.** They were chosen to show three different endings. They are not a benchmark.
+
+## Run it
+
+```bash
+pip install -r requirements.txt     # numpy, scipy, pytest
+python run.py                        # runs the 3 briefs, rewrites docs/ (viewer data, logs, results.md)
+python run.py --brief inventory-shock --print-log
+python -m pytest -q                  # 21 tests
+```
+
+To see the viewer locally, open `docs/index.html` in a browser. The data is in `docs/runs.js`, so it works without a server.
+
+## Future work
+
+- **Live interface.** Today the page replays saved runs. The options to evaluate:
+  - **Pyodide / PyScript:** the same Python, numpy and scipy run in the browser. The demo would stay free and always on, on GitHub Pages.
+  - **Streamlit:** free on Community Cloud, but it needs one more account and the app sleeps when nobody uses it.
+  - **Gradio** on Hugging Face Spaces: similar trade-offs to Streamlit.
+- **Optional real-LLM adapter** behind the same `next_action` interface. It would be off by default, and anyone using it would pay for their own API calls.
+- **A richer market:** weekly pacing, more channels (online video, social), real trade-offs between CPM and audience quality, and a negotiation step.
+- **Robust planning:** let the planner use the minimax-regret split of response-curve-sensitivity when the analyst flags curve sensitivity.
+
+## Sources
+
+- FCP-Asso TV, *Il calcolo del co-viewing* (methodological note, January 2025, fcponline.it). It is the public definition of the co-viewing factor used by ctv-planner-it.
+- Sainsbury's formula for combined reach under independence, and the NBD exposure model (Goodhardt, Ehrenberg and Chatfield, "The Dirichlet: a comprehensive model of buying behaviour", *JRSS A*, 1984; Ehrenberg, *Repeat-Buying*, 1988).
+- Hill-type saturation curves as used in open-source media mix modelling, for example Meta's Robyn (github.com/facebookexperimental/Robyn).
+- Anthropic, *Building effective agents* (December 2024). It describes the orchestrator-workers pattern, and the advice to keep control flow simple and in code.
+- [ctv-planner-it](https://github.com/elenasorrentino10/ctv-planner-it) and [response-curve-sensitivity](https://github.com/elenasorrentino10/response-curve-sensitivity), both by the same author and under the MIT license.
+
+No internal or confidential material from any company was used. All numbers are invented.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
