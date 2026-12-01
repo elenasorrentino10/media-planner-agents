@@ -4,7 +4,12 @@ updates:
     directory: "/"
     schedule:
       interval: monthly
+    # requirements are minimum versions (Python 3.10 support): raise them only when needed
+    versioning-strategy: increase-if-necessary
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
