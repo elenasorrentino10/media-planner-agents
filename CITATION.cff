@@ -1,0 +1,27 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "media-planner-agents: a multi-agent CTV media planner (planner, buyer, analyst) with a code supervisor, rules enforced in tools and a readable decision log"
+type: software
+authors:
+  - family-names: Sorrentino
+    given-names: Elena
+version: 0.1.0
+date-released: 2026-12-01
+repository-code: "https://github.com/elenasorrentino10/media-planner-agents"
+url: "https://elenasorrentino10.github.io/media-planner-agents/"
+license: MIT
+abstract: >-
+  Three agents (planner, buyer, analyst), coordinated by a supervisor written in
+  code, turn a connected-TV campaign brief into a booked media plan. Business
+  rules (budget, inventory, price, role permissions) are enforced in the tools,
+  and every decision is written to a log with a web viewer. The agents run on a
+  deterministic fake LLM with hand-written rules and on invented data (seed 42):
+  no API key, no real market data. Results are compared with a one-pass baseline
+  that uses the same tools and optimiser.
+keywords:
+  - multi-agent systems
+  - AI agents
+  - tool use
+  - media planning
+  - connected TV
+  - reach modelling

@@ -14,6 +14,38 @@
 
 ![Outcome of the inventory-shock run](docs/screenshot-outcome.jpg)
 
+## Key terms, one line each
+
+| Term | What it means here |
+|---|---|
+| **CTV** (connected TV) | TV watched through an internet-connected set, where ads are bought per impression like online ads. |
+| **Impression** | One ad shown once on one device. |
+| **CPM** | Cost per mille: the price of 1,000 impressions, in euro. The *net* CPM is the list CPM minus the volume discount. |
+| **Person reach** | The share of the target population that sees the ad at least once. It is the KPI of every brief. |
+| **Co-viewing factor** | Average number of people in front of the screen per impression. It turns device reach into person reach. |
+| **Frequency cap** | The maximum number of times one device may see the ad (4 here). Impressions above the cap add cost but no reach. |
+| **NBD model** | Negative binomial distribution: a classic model of how unevenly impressions fall on homes. A small shape `k` means a few heavy viewers get most of them. |
+| **Sainsbury's formula** | Combined reach of several publishers assuming their audiences overlap at random: `1 − Π(1 − rᵢ)`. |
+| **Hill curve** | An S-shaped saturation curve: reach grows fast with spend, then flattens. Fitted on past campaigns. |
+| **Agent** | Here: a role (planner, buyer, analyst) that picks its next tool call in a loop until it returns a final answer. |
+| **Tool** | A plain Python function with a JSON schema that an agent may call. Tools are where the business rules are enforced. |
+| **Supervisor / orchestrator** | The code that routes work between agents and decides when a run stops. |
+| **Baseline** | The same tools and optimiser run once, with no agents and no feedback loop. It is what the agents must beat to justify their cost. |
+
+## What exists, what is partial, what is not claimed
+
+| Part | Status | Note |
+|---|---|---|
+| Three-role agent loop with a supervisor in code | done | bounded: 3 rounds, 30 steps per agent, named stop status |
+| Business rules enforced in tools (budget, inventory, price, role permissions) | done | covered by tests, including a deliberately misbehaving agent |
+| Decision log (JSON lines, Markdown, web viewer) | done | the viewer replays saved runs |
+| Comparison with a no-agent baseline | done | three hand-made briefs, one seed |
+| Real language model behind the agents | out of scope for v0.1 | only a deterministic fake; the `next_action` interface is ready for an adapter |
+| Real market data, real negotiation, pacing over weeks | out of scope | see [Limits](#limits-declared) |
+| Live, interactive demo | planned | see [Future work](#future-work) |
+
+No integration with any real ad server, DSP or publisher system exists or is implied.
+
 ## What a run looks like
 
 This is the start of the `inventory-shock` run, taken from [`docs/results.md`](docs/results.md). Every line is a real step written by `python run.py`.
@@ -45,6 +77,12 @@ How to read it:
 - **The loop earns its keep when reality differs from the plan.** In `inventory-shock`, one publisher has much less inventory than announced. The baseline leaves 9.6% of the budget unspent and misses the target. The analyst sees the gap, the planner re-splits, and the second round reaches the target.
 - **An unreachable target is reported, not hidden.** In `ambitious` the analyst runs "what if" checks and reports that about 600,000 € (three times the budget) would be needed, if the inventory exists.
 - A plain script with a retry would also fix the inventory case. The point of this repo is the **architecture**: separate roles, rules enforced by tools, and a readable log. It is not a claim that agents plan better.
+
+**Measurement conditions.**
+- **Who measures.** "Reach" in the table is computed by the analyst's NBD model of the invented market, the same one used to generate the "true" data. It is not the planner's own forecast. The planner's Hill curves, fitted on noisy history, predict 53.8% for the `base` plan; the measured value is 55.2%. That 1.4-point gap is the model error of the fitted curves on this data.
+- **One seed, no spread.** Everything is deterministic: data with seed 42, the optimiser with seed 0 and 6 starting points. Running again gives the same log (a test checks it), so there are no error bars to report. The flip side is that the numbers describe **one invented market and three briefs**, not an average over many.
+- **Noise lives in the history, not in the results.** The past campaigns carry 5% multiplicative noise; that is what the planner has to fit through.
+- **Same price rules for both.** Agents and baseline book at the same net CPMs and respect the same inventory, so the gap in `inventory-shock` (54.3% vs 51.7% reach, 1.5% vs 9.6% unspent) comes only from the second round.
 
 ## Emergent behaviour
 
@@ -90,6 +128,27 @@ This is the same shape as a tool-use loop with a real model. `FakeLLM` (`llm.py`
 
 The code that reuses the other two repos is in `third_party/`: unchanged copies at fixed commits (see [`third_party/README.md`](third_party/README.md)).
 
+## Trade-offs
+
+| Choice | What it buys | What it costs |
+|---|---|---|
+| Deterministic fake LLM | free, reproducible runs; tests can check exact logs | says nothing about how a real model would decide |
+| Control flow in code, not decided by an LLM | every run is bounded and auditable | less flexible: a new kind of situation needs new code |
+| Rules inside tools, not in prompts | an agent cannot break them, whatever it decides | the tool layer gets bigger and must be kept in step with the rules |
+| Three separate roles | each role has few tools and a clear job; failures are easy to locate | more steps and more log than one agent or one script |
+| Reuse of two earlier repos as frozen copies | the reach model and optimiser are already tested | fixes upstream do not arrive until the copies are updated by hand |
+
+<details>
+<summary><b>Why these design choices (deeper dive)</b></summary>
+
+- **Orchestrator-workers with a code supervisor.** It follows the pattern described in Anthropic's *Building effective agents*: keep the control flow simple and in code, and give the model only the decisions that need judgement. In production this is what makes an agent system debuggable: you can replay a run and see exactly which step failed.
+- **Guardrails in the tool layer.** A prompt that says "never exceed the budget" is a request; a tool that refuses the booking is a guarantee. The test with a misbehaving agent exists to prove that point.
+- **Errors returned as results.** When `book` refuses, the agent reads the reason (including the right price) and can correct itself. This is the standard way to let a tool-use loop recover without crashing.
+- **A baseline that uses the same optimiser.** Comparing agents with a weak baseline would inflate their value. Using the same tools isolates the one thing the agents add: the feedback loop.
+- **Hill for planning, NBD for measuring.** The planner only sees past campaigns, as a real planner would; the analyst measures with the structural model. Keeping the two apart makes model error visible instead of hiding it.
+- **A fake LLM behind a real interface.** `next_action` has the shape of a real tool-use call, so swapping in a model changes one class, not the architecture. The cost of that swap (non-determinism, API spend, the need for evaluation over many runs) is exactly what v0.1 avoids.
+</details>
+
 ## Limits (declared)
 
 - **The fake LLM is not intelligent.** Its rules were written by hand, and its "reasons" are templates. The repo shows the architecture and the guardrails, not the quality of a language model's decisions.
@@ -130,6 +189,24 @@ To see the viewer locally, open `docs/index.html` in a browser. The data is in `
 - [ctv-planner-it](https://github.com/elenasorrentino10/ctv-planner-it) and [response-curve-sensitivity](https://github.com/elenasorrentino10/response-curve-sensitivity), both by the same author and under the MIT license.
 
 No internal or confidential material from any company was used. All numbers are invented.
+
+## How to cite
+
+If you reuse the code, the architecture or the decision log (for a talk, a report or a paper), please cite this repository. GitHub's **"Cite this repository"** button (from [`CITATION.cff`](CITATION.cff)) gives APA and BibTeX; the plain form is:
+
+> Sorrentino, E. (2026). *media-planner-agents* (Version 0.1.0) [Computer software]. https://github.com/elenasorrentino10/media-planner-agents
+
+```bibtex
+@software{sorrentino_media_planner_agents_2026,
+  author  = {Sorrentino, Elena},
+  title   = {media-planner-agents: a multi-agent CTV media planner (planner, buyer, analyst) with a code supervisor, rules enforced in tools and a readable decision log},
+  year    = {2026},
+  version = {0.1.0},
+  url     = {https://github.com/elenasorrentino10/media-planner-agents}
+}
+```
+
+The MIT licence already requires attribution: keep the copyright and licence notice when you reuse the code.
 
 ## License
 
