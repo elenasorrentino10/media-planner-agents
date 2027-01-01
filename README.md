@@ -6,15 +6,17 @@
 
 > **Status: v0.1, under review.** Code, tests and docs are complete for this version; a final review of sources and assumptions is in progress.
 
-**The problem in one line:** a CTV campaign brief comes in. A planner, a buyer and an analyst, coordinated by a supervisor, turn it into a booked media plan, and every decision they make can be read in a log.
+**Turns a CTV campaign brief into a booked media plan.** A planner, a buyer and an analyst work under a supervisor written in code. Budget and inventory rules are enforced by the tools, not by prompts, and every decision lands in a log you can replay.
+
+![Editore A sells out at booking: one pass leaves 9.6% of the budget unspent, the agents' second round brings it to 1.5% and reaches the 52% target](docs/inventory-shock.png)
+
+*Generated from [`docs/runs/inventory-shock.json`](docs/runs/inventory-shock.json) by [`docs/make_figure.py`](docs/make_figure.py).*
 
 **Live demo (decision log viewer):** https://elenasorrentino10.github.io/media-planner-agents/
 
 **Free by design.** No API key and no paid service. The "LLM" behind the agents is a deterministic fake with hand-written rules. All data is invented (seed 42).
 
-![Outcome of the inventory-shock run](docs/screenshot-outcome.jpg)
-
-## Key terms, one line each
+## Vocabulary
 
 | Term | What it means here |
 |---|---|
@@ -60,7 +62,9 @@ This is the start of the `inventory-shock` run, taken from [`docs/results.md`](d
 | 29 | 2 | planner | optimise_split | Split the budget where the next euro brings the most combined reach, respecting the analyst's limits {'Editore A': 33600}. |
 | 47 | 2 | analyst | final | Plan accepted: reach 54.3% (target 52%), 1.5% of the budget unspent. |
 
-![Decision log in the viewer](docs/screenshot-log.jpg)
+The refusal at step 12, as the [viewer](https://elenasorrentino10.github.io/media-planner-agents/) shows it: the tool returns the reason, and the buyer corrects itself at step 13.
+
+![Steps 11 to 13 of the inventory-shock run in the decision log viewer](docs/log-refused-booking.png)
 
 ## Results on the three invented briefs
 
